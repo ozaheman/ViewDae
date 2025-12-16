@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Three.js Professional Viewer</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0">
+    <style>
+        body { margin: 0; overflow: hidden; font-family: Arial, sans-serif; background: linear-gradient(to top, #655951 0%, #a4b3c4 60%, #ffffff 100%); color: #fff; }
+        canvas { display: block; }
+        #control-panel { position: absolute; top: 0; bottom: 0; width: 300px; background: rgba(28, 28, 32, 0.85); backdrop-filter: blur(10px); color: #eee; z-index: 100; transition: transform 0.3s ease-in-out; display: flex; flex-direction: column; font-size: 14px; }
+        #control-panel.left-panel { left: 0; } #control-panel.right-panel { right: 0; }
+        #panel-content { padding: 10px; overflow-y: auto; flex-grow: 1; }
+        #panel-toggle { position: absolute; top: 50%; width: 25px; height: 50px; background: rgba(28, 28, 32, 0.85); cursor: pointer; display: flex; align-items: center; justify-content: center; transform: translateY(-50%); }
+        #control-panel.left-panel #panel-toggle { right: -25px; border-radius: 0 5px 5px 0; }
+        #control-panel.right-panel #panel-toggle { left: -25px; border-radius: 5px 0 0 5px; }
+        #control-panel.left-panel.collapsed { transform: translateX(-100%); }
+        #control-panel.right-panel.collapsed { transform: translateX(100%); }
+        .panel-section { border-bottom: 1px solid #444; padding-bottom: 10px; margin-bottom: 10px; }
+        h4 { margin-top: 0; margin-bottom: 10px; color: #0af; }
+        .control-item { margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+        .snap-options { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; font-size: 12px; }
+        button, select { background: #555; border: 1px solid #777; color: #fff; padding: 4px 8px; border-radius: 3px; cursor: pointer; }
+        button.active { background-color: #0af; border-color: #0cf; }
+        #object-list-container { max-height: 120px; overflow-y: auto; background: #333; padding: 5px; border-radius: 3px; }
+        #plan-view-container { position: absolute; bottom: 10px; left: 10px; width: 200px; height: 200px; border: 1px solid #888; background: rgba(0,0,0,0.5); z-index: 50; cursor: move; }
+        .center-overlay { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 20px; background-color: rgba(0,0,0,0.8); border-radius: 10px; text-align: center; }
+        .joystick-zone { position: absolute; bottom: 30px; width: 120px; height: 120px; background: rgba(128,128,128,0.2); border-radius: 50%; display: none; z-index: 60; }
+    </style>
+    <script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.164.1/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.164.1/examples/jsm/" } }</script>
+</head>
+<body>
+    <div id="control-panel" class="left-panel">
+        <div id="panel-content">
+            <div class="panel-section"><h4>File & Display</h4>
+                <div class="control-item">Load Model <input type="file" id="model-input" accept=".dae,.fbx,.obj"></div>
+                <div class="control-item">Load HDR Env <input type="file" id="hdr-input" accept=".hdr"></div>
+                <div class="control-item"><label>Display Mode</label><select id="display-mode-select"><option value="shaded" selected>Shaded</option><option value="realistic">Realistic</option><option value="wireframe">Wireframe</option></select></div>
+                <div class="control-item"><label>Optimize</label><span><button id="optimize-btn">Simplify Materials</button></span></div>
+            </div>
+            <div class="panel-section"><h4>Navigation</h4>
+                <div class="control-item"><label>Mode</label><span><button id="toggle-view-btn">Switch to Orbit</button><button id="top-view-btn">Top View</button></span></div>
+                <div class="control-item"><label>Lens (FOV)</label><select id="camera-lens-select"><option value="50" selected>50mm</option><option value="35">35mm</option><option value="24">24mm</option><option value="85">85mm</option></select></div>
+                <div class="control-item"><label>Height</label><span><button id="cam-lower-btn">Lower</button><button id="cam-raise-btn">Raise</button></span></div>
+                <div class="control-item"><label>Walk Speed</label><input type="range" id="speed-slider" min="1" max="50" value="10"></div>
+                <div class="control-item"><label>View</label><button id="zoom-extents-btn">Zoom to Fit</button></div>
+            </div>
+            <div id="advanced-rendering-section" class="panel-section" style="display: none;"><h4>Advanced Rendering</h4>
+                <div class="control-item"><label>Amb. Occlusion</label><input type="checkbox" id="sao-toggle"></div>
+            </div>
+            <div class="panel-section"><h4>Tools</h4>
+                <div class="control-item"><label>Measure</label><span><button id="measure-btn">Activate</button><button id="clear-measure-btn">Clear</button></span></div>
+                <div class="snap-options"><label><input type="checkbox" class="snap-cb" id="snap-vertex"> Vertex</label><label><input type="checkbox" class="snap-cb" id="snap-edge"> Edge</label><label><input type="checkbox" class="snap-cb" id="snap-midpoint"> Midpoint</label><label><input type="checkbox" class="snap-cb" id="snap-parallel"> Parallel</label></div>
+            </div>
+            <div class="panel-section"><h4>Sectioning</h4>
+                <div class="control-item"><label>Enable Section</label><input type="checkbox" id="section-toggle"></div>
+                <div class="control-item"><label>Height</label><input type="range" id="section-height-slider" min="-10" max="10" value="5" step="0.1"></div>
+                <div class="control-item"><label>Angle</label><input type="range" id="section-angle-slider" min="-180" max="180" value="0" step="1"></div>
+            </div>
+            <div class="panel-section"><h4>Lighting Tools</h4>
+                <div class="control-item"><label>Base Lighting</label><button id="toggle-light-btn">Night Mode</button></div>
+                <div class="control-item"><label>Add Light</label><select id="light-type-select"><option value="point">Point</option><option value="directional">Directional</option><option value="ambient">Ambient</option></select></div>
+                <div class="control-item"><span><button id="add-light-btn">Add to Scene</button></span><span><button id="clear-lights-btn">Clear Added</button></span></div>
+            </div>
+            <div class="panel-section"><h4>Material Overrides</h4>
+                <div class="control-item"><label>Shadows</label><input type="checkbox" id="shadow-toggle" checked></div>
+                <div class="control-item"><label>Clay Render</label><input type="checkbox" id="clay-render-toggle"></div>
+            </div>
+            <div class="panel-section"><h4>Objects</h4><div id="object-list-container">No model loaded.</div></div>
+            <div class="panel-section"><h4>Settings</h4>
+             <div class="control-item"><label>Show Grid</label><input type="checkbox" id="grid-toggle" checked></div>
+               <div class="control-item"><label>Show Sun</label><input type="checkbox" id="sun-helper-toggle"></div>
+                <div class="control-item"><label>Show Performance</label><input type="checkbox" id="stats-toggle"></div>
+                <div class="control-item"><label>Panel Position</label><button id="panel-position-btn">Move to Right</button></div>
+            </div>
+        </div>
+        <div id="panel-toggle" title="Toggle Panel"><span id="panel-arrow">&lt;</span></div>
+    </div>
+
+    <div id="loading-indicator" class="center-overlay"></div>
+    <div id="instructions" class="center-overlay">Click to Enter Walk Mode</div>
+    <div id="plan-view-container"></div>
+    <div id="joystick-left" class="joystick-zone"><div class="joystick-thumb"></div></div>
+    <div id="joystick-right" class="joystick-zone"><div class="joystick-thumb"></div></div>
+
+    <script src="script.js" type="module"></script>
+</body>
+</html>
